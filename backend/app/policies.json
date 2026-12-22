@@ -1,0 +1,115 @@
+{
+  "version": "1.0.0",
+  "updated_at": "2026-12-21",
+  "common": {
+    "initial_waiting_days": 30,
+    "specific_waiting_months": 24,
+    "specific_waiting_conditions": [
+      "cataract",
+      "inguinal hernia",
+      "hernia",
+      "knee replacement",
+      "hysterectomy",
+      "kidney stone",
+      "renal calculi",
+      "nephrolithiasis"
+    ],
+    "non_payable_keywords": [
+      "admission kit",
+      "toiletries",
+      "attendant charges",
+      "attendant charge",
+      "documentation charges",
+      "documentation charge",
+      "gloves",
+      "diet charges for attendant",
+      "attendant diet",
+      "telephone charges",
+      "telephone charge",
+      "cosmetic charges",
+      "cosmetic charge",
+      "registration charges",
+      "laundry"
+    ],
+    "proportionate_categories": [
+      "room_rent",
+      "nursing",
+      "doctor",
+      "surgeon",
+      "anaesthetist",
+      "ot"
+    ],
+    "non_proportionate_categories": [
+      "pharmacy",
+      "implants",
+      "consumables",
+      "diagnostics"
+    ],
+    "approve_payout_ratio": 0.95
+  },
+  "plans": {
+    "Starr Smart Health": {
+      "uin": "STHHLIP26001V05",
+      "room_rent_normal_type": "pct_si",
+      "room_rent_normal_value": 0.01,
+      "room_rent_icu_type": "pct_si",
+      "room_rent_icu_value": 0.02,
+      "cataract_sub_limit": 40000,
+      "copay_percent": 0.10,
+      "copay_min_age": 61,
+      "clauses": {
+        "initial_waiting": "3.1",
+        "specific_waiting": "3.2",
+        "room_rent_limit": "4.1",
+        "proportionate_deduction": "4.2",
+        "cataract_sub_limit": "4.3",
+        "non_payable": "5.1",
+        "exclusions": "5.2",
+        "copay": "6.1",
+        "fraud": "7.4"
+      }
+    },
+    "Starr Family Floater": {
+      "uin": "STHHLIP26001V06",
+      "room_rent_normal_type": "fixed",
+      "room_rent_normal_value": 6000,
+      "room_rent_icu_type": "fixed",
+      "room_rent_icu_value": 12000,
+      "cataract_sub_limit": 35000,
+      "copay_percent": 0.0,
+      "copay_min_age": null,
+      "clauses": {
+        "initial_waiting": "3.1",
+        "specific_waiting": "3.2",
+        "room_rent_limit": "4.1",
+        "proportionate_deduction": "4.2",
+        "cataract_sub_limit": "4.3",
+        "non_payable": "5.1",
+        "exclusions": "5.2",
+        "copay": "6.1",
+        "fraud": "7.4"
+      }
+    },
+    "Starr Senior Care": {
+      "uin": "STHHLIP26001V06",
+      "room_rent_normal_type": "fixed",
+      "room_rent_normal_value": 5000,
+      "room_rent_icu_type": "fixed",
+      "room_rent_icu_value": 10000,
+      "cataract_sub_limit": 30000,
+      "copay_percent": 0.20,
+      "copay_min_age": 0,
+      "clauses": {
+        "initial_waiting": "3.1",
+        "specific_waiting": "3.2",
+        "room_rent_limit": "4.1",
+        "proportionate_deduction": "4.2",
+        "cataract_sub_limit": "4.3",
+        "non_payable": "5.1",
+        "exclusions": "5.2",
+        "copay": "6.1",
+        "fraud": "7.4"
+      }
+    }
+  }
+}

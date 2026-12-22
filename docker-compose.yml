@@ -1,0 +1,20 @@
+services:
+  starr-copilot:
+    build: .
+    container_name: starr-claims-copilot
+    ports:
+      - "8000:7860"
+    env_file:
+      - .env
+    environment:
+      - PORT=7860
+      - DATABASE_URL=sqlite:////data/starr_copilot.db
+      - STORAGE_DIR=/data/uploads
+      - CACHE_DIR=/data/cache
+      - ENABLE_EVAL_HOOK=true
+    volumes:
+      - starr_data:/data
+    restart: unless-stopped
+
+volumes:
+  starr_data:

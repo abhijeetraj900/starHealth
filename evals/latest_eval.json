@@ -1,0 +1,63 @@
+{
+  "claims_evaluated": 4,
+  "decision_accuracy": 1.0,
+  "payable_mae_inr": 0.0,
+  "payable_exact_match_rate": 1.0,
+  "field_f1": {
+    "patient_name": 1.0,
+    "admission_date": 1.0,
+    "discharge_date": 1.0,
+    "diagnosis": 1.0,
+    "total_billed": 1.0
+  },
+  "macro_field_f1": 1.0,
+  "avg_latency_ms": 5060,
+  "avg_estimated_cost_inr": 0.0,
+  "actual_dev_cost_inr": 0.0,
+  "per_claim": [
+    {
+      "claim_id": "CLM001",
+      "gold_decision": "approve",
+      "pred_decision": "approve",
+      "gold_payable": 51300,
+      "pred_payable": 51300,
+      "payable_error": 0,
+      "fraud_flags": [],
+      "latency_ms": 7465,
+      "cost_inr_estimate": 0.0
+    },
+    {
+      "claim_id": "CLM002",
+      "gold_decision": "partial",
+      "pred_decision": "partial",
+      "gold_payable": 29900,
+      "pred_payable": 29900,
+      "payable_error": 0,
+      "fraud_flags": [],
+      "latency_ms": 3250,
+      "cost_inr_estimate": 0.0
+    },
+    {
+      "claim_id": "CLM003",
+      "gold_decision": "partial",
+      "pred_decision": "partial",
+      "gold_payable": 83767,
+      "pred_payable": 83767,
+      "payable_error": 0,
+      "fraud_flags": [],
+      "latency_ms": 3717,
+      "cost_inr_estimate": 0.0
+    },
+    {
+      "claim_id": "CLM004",
+      "gold_decision": "approve",
+      "pred_decision": "approve",
+      "gold_payable": 35700,
+      "pred_payable": 35700,
+      "payable_error": 0,
+      "fraud_flags": [],
+      "latency_ms": 5810,
+      "cost_inr_estimate": 0.0
+    }
+  ]
+}
