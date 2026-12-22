@@ -149,14 +149,17 @@ async def _extract_page_gemini(jpeg_bytes: bytes) -> tuple[dict[str, Any], int, 
         )
 
     fallback_models = []
-    for m in (settings.GEMINI_MODEL, "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite"):
+    for m in (settings.GEMINI_MODEL, "gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash"):
         if m and m not in fallback_models:
             fallback_models.append(m)
 
     def _call(model_name: str) -> tuple[dict[str, Any], int, int]:
         client = genai.Client(
             api_key=settings.GEMINI_API_KEY,
-            http_options=types.HttpOptions(timeout=25000),
+            http_options=types.HttpOptions(
+                timeout=20000,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
         )
         resp = client.models.generate_content(
             model=model_name,
@@ -178,20 +181,17 @@ async def _extract_page_gemini(jpeg_bytes: bytes) -> tuple[dict[str, Any], int, 
 
     last_err: Optional[Exception] = None
     for model_name in fallback_models:
-        for attempt in range(1, 3):
-            try:
-                return await asyncio.to_thread(_call, model_name)
-            except Exception as exc:
-                last_err = exc
-                msg = str(exc).lower()
-                if "404" in msg or "not_found" in msg:
-                    break
-                if ("429" in msg or "quota" in msg or "resource_exhausted" in msg or "503" in msg or "unavailable" in msg):
-                    if attempt == 1:
-                        await asyncio.sleep(2.0)
-                        continue
-                    break  # fall through to next model
-                raise
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(_call, model_name), timeout=25.0)
+        except asyncio.TimeoutError as exc:
+            last_err = exc
+            continue
+        except Exception as exc:
+            last_err = exc
+            msg = str(exc).lower()
+            if any(k in msg for k in ("404", "not_found", "429", "quota", "resource_exhausted", "503", "504", "unavailable", "deadline")):
+                continue
+            raise
     raise RuntimeError(f"Gemini extraction failed across {fallback_models}: {last_err}")
 
 
