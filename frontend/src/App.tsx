@@ -124,12 +124,14 @@ export default function App() {
 
   useEffect(() => {
     refreshQueue()
+    const hasActive = claims.some((c) => c.status === 'queued' || c.status === 'processing')
+    const intervalMs = hasActive || (selectedClaim && (selectedClaim.status === 'queued' || selectedClaim.status === 'processing')) ? 1500 : 3500
     const timer = setInterval(() => {
       refreshQueue()
       if (selectedId) refreshClaim(selectedId)
-    }, 3500)
+    }, intervalMs)
     return () => clearInterval(timer)
-  }, [refreshQueue, refreshClaim, selectedId])
+  }, [refreshQueue, refreshClaim, selectedId, claims, selectedClaim])
 
   useEffect(() => {
     if (tab === 'audit') refreshAudit()
@@ -681,6 +683,79 @@ function ClaimWorkbench({
         </div>
       </div>
 
+      {/* Live Processing / Failed Status Banner */}
+      {(claim.status === 'queued' || claim.status === 'processing') && (
+        <div className="rounded-2xl border border-teal-200 bg-teal-50/80 p-5 shadow-xs animate-fade-in dark:border-teal-800/70 dark:bg-teal-950/40">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-600/15 text-teal-600 dark:bg-teal-500/20 dark:text-teal-300">
+                <RefreshCw className="h-5 w-5 animate-spin" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-teal-900 dark:text-teal-100">
+                  Processing claim documents… ({claim.progress}%)
+                </h3>
+                <p className="text-xs text-teal-700 dark:text-teal-300">
+                  Current step: <span className="font-semibold capitalize">{claim.stage.replace('_', ' ')}</span> · Auto-refreshing live
+                </p>
+              </div>
+            </div>
+            <Badge label={`${claim.files.length} files queued`} tone="teal" />
+          </div>
+          <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-teal-100 dark:bg-teal-900/70">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-teal-500 via-cyan-500 to-teal-500 transition-all duration-500"
+              style={{ width: `${Math.max(8, claim.progress)}%` }}
+            />
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5 text-[11px]">
+            {[
+              ['queued', 'Queued', 0],
+              ['downloading', 'Files Ready', 10],
+              ['extracting', 'OCR & Vision', 30],
+              ['fraud_checks', 'Fraud Checks', 82],
+              ['adjudicating', 'Rules Engine', 92],
+            ].map(([key, label, minProg]) => {
+              const done = claim.progress > Number(minProg) && claim.stage !== key
+              const active = claim.stage === key
+              return (
+                <div
+                  key={String(key)}
+                  className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-medium transition ${
+                    active
+                      ? 'border-teal-500 bg-white text-teal-700 shadow-xs dark:bg-[#0c1a2a] dark:text-teal-300'
+                      : done
+                      ? 'border-emerald-200 bg-emerald-50/80 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300'
+                      : 'border-teal-200/50 bg-white/40 text-slate-500 dark:border-slate-800 dark:bg-slate-900/30 dark:text-slate-500'
+                  }`}
+                >
+                  {done ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  ) : active ? (
+                    <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                  ) : (
+                    <span className="h-2 w-2 rounded-full bg-slate-300 dark:bg-slate-600 shrink-0" />
+                  )}
+                  <span className="truncate">{label}</span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {claim.status === 'failed' && (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 dark:border-rose-900/70 dark:bg-rose-950/40">
+          <div className="flex items-center gap-2 text-sm font-semibold text-rose-800 dark:text-rose-200">
+            <AlertTriangle className="h-4 w-4" />
+            Processing failed
+          </div>
+          <p className="mt-1 text-xs text-rose-700 dark:text-rose-300">
+            {claim.error || 'An error occurred while extracting or adjudicating this claim.'}
+          </p>
+        </div>
+      )}
+
       {/* Fraud alerts */}
       {res?.fraud_details && res.fraud_details.length > 0 && (
         <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 dark:border-rose-900/70 dark:bg-rose-950/40">
@@ -954,73 +1029,200 @@ function ClaimWorkbench({
 function UploadModal({ onClose, onUploaded }: { onClose: () => void; onUploaded: (claimId: string) => void }) {
   const [policyNumber, setPolicyNumber] = useState('STH2400074')
   const [claimId, setClaimId] = useState('')
-  const [files, setFiles] = useState<FileList | null>(null)
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([])
+  const [isDragging, setIsDragging] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const addFiles = (fileList: FileList | null) => {
+    if (!fileList) return
+    const next = [...selectedFiles]
+    Array.from(fileList).forEach((f) => {
+      if (!next.some((x) => x.name === f.name && x.size === f.size)) {
+        next.push(f)
+      }
+    })
+    setSelectedFiles(next)
+    setError(null)
+  }
+
+  const removeFile = (idx: number) => {
+    setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!files || files.length === 0) return
+    if (selectedFiles.length === 0) {
+      setError('Please choose at least one PDF, JPG, or PNG claim document.')
+      return
+    }
     setSubmitting(true)
+    setError(null)
     try {
       const fd = new FormData()
       fd.append('policy_number', policyNumber)
       if (claimId.trim()) fd.append('claim_id', claimId.trim())
-      Array.from(files).forEach((f) => fd.append('files', f))
+      selectedFiles.forEach((f) => fd.append('files', f))
       const res = await fetch('/api/claims/upload', { method: 'POST', body: fd })
       if (res.ok) {
         const data = await res.json()
         onUploaded(data.claim_id)
+      } else {
+        const err = await res.json().catch(() => ({ detail: 'Upload failed' }))
+        setError(err.detail || 'Upload failed')
       }
+    } catch {
+      setError('Network error while uploading files. Please try again.')
     } finally {
       setSubmitting(false)
     }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs animate-fade-in">
-      <form onSubmit={handleSubmit} className="w-full max-w-md animate-scale-in rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-[#0c1a2a]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm animate-fade-in">
+      <form onSubmit={handleSubmit} className="w-full max-w-lg animate-scale-in rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-[#0c1a2a]">
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-slate-900 dark:text-white">Upload New Claim</h3>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600"><X className="h-4 w-4" /></button>
-        </div>
-        <div className="mt-4 space-y-3">
           <div>
-            <label className="text-xs font-medium text-slate-700 dark:text-slate-300">Policy Number</label>
-            <input
-              required
-              value={policyNumber}
-              onChange={(e) => setPolicyNumber(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-            />
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">Upload New Claim</h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Add hospital bill, discharge summary, prescriptions, lab reports, or ID card.
+            </p>
           </div>
-          <div>
-            <label className="text-xs font-medium text-slate-700 dark:text-slate-300">Claim ID (optional)</label>
-            <input
-              value={claimId}
-              onChange={(e) => setClaimId(e.target.value)}
-              placeholder="Auto-generated if blank"
-              className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-            />
-          </div>
-          <div>
-            <label className="text-xs font-medium text-slate-700 dark:text-slate-300">Claim Files (PDFs, JPG, PNG)</label>
-            <input
-              required
-              type="file"
-              multiple
-              accept=".pdf,.jpg,.jpeg,.png"
-              onChange={(e) => setFiles(e.target.files)}
-              className="mt-1 w-full text-xs text-slate-600 dark:text-slate-300"
-            />
-          </div>
-        </div>
-        <div className="mt-5 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300">
-            Cancel
+          <button type="button" onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+            <X className="h-4 w-4" />
           </button>
-          <button disabled={submitting} className="rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-700 disabled:opacity-50">
-            {submitting ? 'Uploading…' : 'Queue Claim'}
-          </button>
+        </div>
+
+        <div className="mt-4 space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="text-xs font-medium text-slate-700 dark:text-slate-300">Policy Number</label>
+              <input
+                required
+                value={policyNumber}
+                onChange={(e) => setPolicyNumber(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-slate-700 dark:text-slate-300">Claim ID (optional)</label>
+              <input
+                value={claimId}
+                onChange={(e) => setClaimId(e.target.value)}
+                placeholder="Auto-generated if blank"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              Claim Documents (PDF, JPG, PNG)
+            </label>
+            <label
+              onDragOver={(e) => {
+                e.preventDefault()
+                setIsDragging(true)
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault()
+                setIsDragging(false)
+                addFiles(e.dataTransfer.files)
+              }}
+              className={`mt-1.5 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 py-7 text-center transition ${
+                isDragging
+                  ? 'border-teal-500 bg-teal-50 dark:bg-teal-950/40'
+                  : 'border-slate-300 bg-slate-50/80 hover:border-teal-400 hover:bg-teal-50/40 dark:border-slate-600 dark:bg-slate-900/50 dark:hover:border-teal-500 dark:hover:bg-teal-950/25'
+              }`}
+            >
+              <input
+                type="file"
+                multiple
+                accept=".pdf,.jpg,.jpeg,.png"
+                onChange={(e) => {
+                  addFiles(e.target.files)
+                  e.target.value = ''
+                }}
+                className="sr-only"
+              />
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-teal-700 dark:bg-teal-900/60 dark:text-teal-300">
+                <Upload className="h-5 w-5" />
+              </div>
+              <p className="mt-2.5 text-sm font-semibold text-slate-800 dark:text-slate-100">
+                Drag &amp; drop claim files here
+              </p>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                PDFs, scanned bills, phone photos (JPG / PNG)
+              </p>
+              <span className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700">
+                <FileText className="h-3.5 w-3.5" />
+                Browse Files
+              </span>
+            </label>
+
+            {selectedFiles.length > 0 && (
+              <div className="mt-3 max-h-36 space-y-1.5 overflow-y-auto">
+                {selectedFiles.map((f, i) => (
+                  <div
+                    key={`${f.name}-${i}`}
+                    className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800/70"
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <FileText className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                      <span className="truncate font-medium text-slate-800 dark:text-slate-100">{f.name}</span>
+                      <span className="shrink-0 text-[10px] text-slate-400">
+                        {(f.size / 1024).toFixed(0)} KB
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => removeFile(i)}
+                      className="ml-2 rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {error && (
+              <p className="mt-2 text-xs font-medium text-rose-600 dark:text-rose-400">{error}</p>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-5 flex items-center justify-between gap-2">
+          <span className="text-xs text-slate-500 dark:text-slate-400">
+            {selectedFiles.length > 0 ? `${selectedFiles.length} file(s) ready` : 'No files selected'}
+          </span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={onClose}
+              className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              Cancel
+            </button>
+            <button
+              disabled={submitting || selectedFiles.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {submitting ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  Uploading…
+                </>
+              ) : (
+                <>
+                  <Upload className="h-3.5 w-3.5" />
+                  Queue Claim
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </form>
     </div>
