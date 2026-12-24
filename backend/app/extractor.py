@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import re
+import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -181,14 +182,19 @@ async def _extract_page_gemini(jpeg_bytes: bytes) -> tuple[dict[str, Any], int, 
 
     last_err: Optional[Exception] = None
     for model_name in fallback_models:
+        t0 = time.time()
         try:
-            return await asyncio.wait_for(asyncio.to_thread(_call, model_name), timeout=25.0)
+            res = await asyncio.wait_for(asyncio.to_thread(_call, model_name), timeout=25.0)
+            print(f"[extractor] {model_name} OK in {time.time() - t0:.2f}s", flush=True)
+            return res
         except asyncio.TimeoutError as exc:
+            print(f"[extractor] {model_name} TIMEOUT after {time.time() - t0:.2f}s", flush=True)
             last_err = exc
             continue
         except Exception as exc:
-            last_err = exc
             msg = str(exc).lower()
+            print(f"[extractor] {model_name} ERR in {time.time() - t0:.2f}s: {str(exc)[:140]}", flush=True)
+            last_err = exc
             if any(k in msg for k in ("404", "not_found", "429", "quota", "resource_exhausted", "503", "504", "unavailable", "deadline")):
                 continue
             raise

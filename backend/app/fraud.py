@@ -117,11 +117,24 @@ def detect_fraud_and_quality(
     for bp in bill_pages:
         for other in other_fps:
             same_sha = bp.sha256 and other.get("sha256") and bp.sha256 == other.get("sha256")
-            near_dhash = (
-                bp.dhash
-                and other.get("dhash")
-                and _hamming_hex(bp.dhash, other.get("dhash", "")) <= 6
+            dhash_dist = (
+                _hamming_hex(bp.dhash, other.get("dhash", ""))
+                if bp.dhash and other.get("dhash")
+                else 999
             )
+            same_total = (
+                bp.declared_total is not None
+                and other.get("declared_total") is not None
+                and abs(float(bp.declared_total) - float(other.get("declared_total"))) <= 5.0
+            )
+            same_bill_date = (
+                bp.bill_date
+                and other.get("bill_date")
+                and str(bp.bill_date).strip() == str(other.get("bill_date")).strip()
+            )
+            # Guard against white-page synthetic/template layout collisions:
+            # only treat near-duplicate dhash as fraud when confirmed by matching total or bill date.
+            near_dhash = dhash_dist == 0 or (dhash_dist <= 6 and (same_total or same_bill_date))
             same_bill_no = (
                 bp.bill_number
                 and other.get("bill_number")

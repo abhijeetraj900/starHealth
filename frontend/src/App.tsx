@@ -124,14 +124,23 @@ export default function App() {
 
   useEffect(() => {
     refreshQueue()
-    const hasActive = claims.some((c) => c.status === 'queued' || c.status === 'processing')
-    const intervalMs = hasActive || (selectedClaim && (selectedClaim.status === 'queued' || selectedClaim.status === 'processing')) ? 1500 : 3500
     const timer = setInterval(() => {
       refreshQueue()
-      if (selectedId) refreshClaim(selectedId)
-    }, intervalMs)
+    }, 2500)
     return () => clearInterval(timer)
-  }, [refreshQueue, refreshClaim, selectedId, claims, selectedClaim])
+  }, [refreshQueue])
+
+  useEffect(() => {
+    if (!selectedId) {
+      setSelectedClaim(null)
+      return
+    }
+    refreshClaim(selectedId)
+    const timer = setInterval(() => {
+      refreshClaim(selectedId)
+    }, 1500)
+    return () => clearInterval(timer)
+  }, [selectedId, refreshClaim])
 
   useEffect(() => {
     if (tab === 'audit') refreshAudit()
@@ -257,6 +266,7 @@ export default function App() {
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         {selectedId && selectedClaim ? (
           <ClaimWorkbench
+            key={selectedClaim.claim_id}
             claim={selectedClaim}
             onBack={() => {
               setSelectedId(null)
@@ -716,8 +726,8 @@ function ClaimWorkbench({
               ['fraud_checks', 'Fraud Checks', 82],
               ['adjudicating', 'Rules Engine', 92],
             ].map(([key, label, minProg]) => {
-              const done = claim.progress > Number(minProg) && claim.stage !== key
-              const active = claim.stage === key
+              const active = claim.stage === key || (key === 'extracting' && claim.stage.startsWith('extracting'))
+              const done = !active && claim.progress > Number(minProg)
               return (
                 <div
                   key={String(key)}
@@ -776,16 +786,19 @@ function ClaimWorkbench({
       {/* Split Pane */}
       <div className="grid gap-4 lg:grid-cols-12">
         <div className="space-y-4 lg:col-span-7">
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-[#0c1a2a]">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
-                Extracted Fields (click to jump to source)
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#0c1a2a]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+                Extracted Fields
+                <span className="ml-2 text-xs font-normal text-slate-500 dark:text-slate-400">
+                  click any card to jump to source page
+                </span>
               </h3>
-              <span className="text-xs text-teal-600 dark:text-teal-400 font-medium">
+              <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 ring-1 ring-inset ring-teal-200 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800">
                 Clauses: {res?.policy_clauses?.join(', ') || '—'}
               </span>
             </div>
-            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {[
                 ['patient_name', 'Patient', res?.fields?.patient_name || '—'],
                 ['admission_date', 'Admitted', res?.fields?.admission_date || '—'],
@@ -799,16 +812,19 @@ function ClaimWorkbench({
                   <button
                     key={key}
                     onClick={() => jumpToField(key)}
-                    className={`rounded-xl border p-2.5 text-left transition ${
+                    className={`rounded-xl border p-3.5 text-left transition duration-150 ${
                       highlightedField === key
                         ? 'border-teal-500 bg-teal-50/70 ring-1 ring-teal-500 dark:bg-teal-950/40'
-                        : 'border-slate-200 hover:border-teal-300 hover:bg-slate-50 dark:border-slate-800 dark:hover:border-teal-700 dark:hover:bg-slate-800/40'
+                        : 'border-slate-200 bg-slate-50/40 hover:border-teal-400 hover:bg-teal-50/30 dark:border-slate-800 dark:bg-slate-900/30 dark:hover:border-teal-600 dark:hover:bg-teal-950/20'
                     }`}
                   >
-                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">{label}</div>
-                    <div className="mt-0.5 truncate text-sm font-semibold text-slate-900 dark:text-white">{value}</div>
-                    <div className="mt-1 text-[10px] text-teal-600 dark:text-teal-400">
-                      {src ? `Source: ${src.file_name} (${src.page_type})` : 'No source link'}
+                    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</div>
+                    <div className="mt-1 truncate text-[15px] font-semibold text-slate-900 dark:text-white">{value}</div>
+                    <div className="mt-2 inline-flex max-w-full items-center gap-1.5 rounded-md bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
+                      <FileText className="h-3 w-3 shrink-0" />
+                      <span className="truncate">
+                        {src ? `${src.file_name} (${src.page_type})` : 'No source link'}
+                      </span>
                     </div>
                   </button>
                 )
@@ -817,81 +833,113 @@ function ClaimWorkbench({
           </section>
 
           {res && (
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-[#0c1a2a]">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#0c1a2a]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-semibold text-slate-900 dark:text-white">
                   Deterministic Adjudication Breakdown
                 </h3>
                 <div className="text-right">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Recommended Payable</div>
-                  <div className="text-xl font-bold tabular-nums text-teal-600 dark:text-teal-400">
+                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Recommended Payable</div>
+                  <div className="text-2xl font-bold tabular-nums text-teal-600 dark:text-teal-400">
                     {INR(res.payable_amount)}
                   </div>
                 </div>
               </div>
-              <p className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
+              <p className="mt-3 rounded-xl border border-slate-200/70 bg-slate-50 px-4 py-3 text-[13px] leading-relaxed text-slate-700 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-200">
                 {res.clause_reasoning}
               </p>
 
-              <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {[
                   ['Non-payables (5.1)', res.non_payable_deduction],
                   ['Proportionate (4.2)', res.proportionate_deduction],
                   ['Sub-limit (4.3)', res.sub_limit_deduction],
                   ['Co-pay (6.1)', res.copay_deduction],
-                ].map(([label, val]) => (
-                  <div key={String(label)} className="rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/60">
-                    <div className="text-slate-500 dark:text-slate-400">{label}</div>
-                    <div className="font-bold tabular-nums text-slate-900 dark:text-white">-{INR(Number(val))}</div>
-                  </div>
-                ))}
+                ].map(([label, val]) => {
+                  const num = Number(val) || 0
+                  return (
+                    <div
+                      key={String(label)}
+                      className={`rounded-xl border p-3 ${
+                        num > 0
+                          ? 'border-rose-200 bg-rose-50/70 dark:border-rose-900/60 dark:bg-rose-950/30'
+                          : 'border-slate-200/70 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/40'
+                      }`}
+                    >
+                      <div className="text-xs font-medium text-slate-600 dark:text-slate-300">{label}</div>
+                      <div
+                        className={`mt-1 text-base font-bold tabular-nums ${
+                          num > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {num > 0 ? `-${INR(num)}` : '₹0'}
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
 
-              <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
-                <table className="min-w-full divide-y divide-slate-200 text-xs dark:divide-slate-800">
-                  <thead className="bg-slate-50 text-left font-semibold text-slate-600 dark:bg-slate-900/50 dark:text-slate-400">
+              <div className="mt-5 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                <table className="min-w-full divide-y divide-slate-200 text-[13px] dark:divide-slate-800">
+                  <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 dark:bg-slate-900/60 dark:text-slate-300">
                     <tr>
-                      <th className="px-3 py-2">Line Item</th>
-                      <th className="px-3 py-2 text-right">Billed</th>
-                      <th className="px-3 py-2 text-right">Deducted</th>
-                      <th className="px-3 py-2 text-right">Payable</th>
-                      <th className="px-3 py-2">Clause / Reason</th>
+                      <th className="px-4 py-3">Line Item</th>
+                      <th className="px-4 py-3 text-right">Billed</th>
+                      <th className="px-4 py-3 text-right">Deducted</th>
+                      <th className="px-4 py-3 text-right">Payable</th>
+                      <th className="px-4 py-3">Clause / Reason</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                    {res.line_items.map((li, i) => (
-                      <tr
-                        key={i}
-                        onClick={() => li.file_name && setActivePage({ file_name: li.file_name, page_index: li.page_index })}
-                        className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40"
-                      >
-                        <td className="px-3 py-2">
-                          <div className="font-medium text-slate-800 dark:text-slate-200">{li.description}</div>
-                          <div className="text-[10px] uppercase text-slate-400">{li.category}</div>
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums">{INR(li.billed_amount)}</td>
-                        <td className={`px-3 py-2 text-right tabular-nums ${li.deducted_amount > 0 ? 'text-rose-600 dark:text-rose-400 font-medium' : 'text-slate-400'}`}>
-                          {li.deducted_amount > 0 ? `-${INR(li.deducted_amount)}` : '₹0'}
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums font-bold">{INR(li.payable_amount)}</td>
-                        <td className="px-3 py-2 text-slate-600 dark:text-slate-300">{li.reason}</td>
-                      </tr>
-                    ))}
+                    {res.line_items.map((li, i) => {
+                      const catTone =
+                        li.category === 'non_payable'
+                          ? 'bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800'
+                          : ['room_rent', 'nursing', 'doctor', 'surgeon', 'anaesthetist', 'ot'].includes(li.category)
+                          ? 'bg-teal-50 text-teal-700 ring-teal-200 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800'
+                          : 'bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:ring-sky-800'
+                      return (
+                        <tr
+                          key={i}
+                          onClick={() => li.file_name && setActivePage({ file_name: li.file_name, page_index: li.page_index })}
+                          className="cursor-pointer transition hover:bg-teal-50/40 dark:hover:bg-teal-950/20"
+                        >
+                          <td className="px-4 py-3">
+                            <div className="font-semibold text-slate-900 dark:text-white">{li.description}</div>
+                            <span className={`mt-1 inline-flex rounded-md px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide ring-1 ring-inset ${catTone}`}>
+                              {li.category.replace('_', ' ')}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums text-slate-700 dark:text-slate-200">
+                            {INR(li.billed_amount)}
+                          </td>
+                          <td className={`px-4 py-3 text-right tabular-nums ${li.deducted_amount > 0 ? 'font-semibold text-rose-600 dark:text-rose-400' : 'text-slate-400'}`}>
+                            {li.deducted_amount > 0 ? `-${INR(li.deducted_amount)}` : '₹0'}
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums font-bold text-slate-900 dark:text-white">
+                            {INR(li.payable_amount)}
+                          </td>
+                          <td className="px-4 py-3 leading-snug text-slate-600 dark:text-slate-300">
+                            {li.reason}
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
             </section>
           )}
 
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-[#0c1a2a]">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Officer Decision / Override</h3>
-            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#0c1a2a]">
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white">Officer Decision / Override</h3>
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
               <div>
-                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">Decision</label>
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-300">Decision</label>
                 <select
                   value={decision}
                   onChange={(e) => setDecision(e.target.value as DecisionType)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 >
                   <option value="approve">Approve</option>
                   <option value="partial">Partial</option>
@@ -900,26 +948,26 @@ function ClaimWorkbench({
                 </select>
               </div>
               <div>
-                <label className="text-xs font-medium text-slate-600 dark:text-slate-400">Payable Amount (₹)</label>
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-300">Payable Amount (₹)</label>
                 <input
                   type="number"
                   value={payable}
                   onChange={(e) => setPayable(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs tabular-nums dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm tabular-nums dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
               </div>
               <div className="flex items-end">
                 <button
                   disabled={busy}
                   onClick={saveDecision}
-                  className="w-full rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                  className="w-full rounded-xl bg-emerald-600 px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
                 >
                   Save &amp; Log Decision
                 </button>
               </div>
             </div>
             <div className="mt-3">
-              <label className="text-xs font-medium text-slate-600 dark:text-slate-400">
+              <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
                 Reason (mandatory for audit trail)
               </label>
               <textarea
@@ -927,7 +975,7 @@ function ClaimWorkbench({
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder="e.g., Confirmed room rent cap per clause 4.1; approved after verifying discharge summary."
-                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"
               />
             </div>
           </section>
@@ -954,14 +1002,14 @@ function ClaimWorkbench({
                   <button
                     key={`${p.file_name}-${p.page_index}`}
                     onClick={() => setActivePage({ file_name: p.file_name, page_index: p.page_index })}
-                    className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-left text-[11px] transition ${
+                    className={`shrink-0 rounded-xl border px-3 py-2 text-left text-xs transition ${
                       isActive
-                        ? 'border-teal-600 bg-teal-600 text-white'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                        ? 'border-teal-600 bg-teal-600 text-white shadow-xs'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
                     }`}
                   >
-                    <div className="font-semibold">{p.page_type.toUpperCase()}</div>
-                    <div className="opacity-80">{p.file_name}</div>
+                    <div className="font-semibold tracking-wide">{p.page_type.toUpperCase()}</div>
+                    <div className="mt-0.5 opacity-85">{p.file_name}</div>
                   </button>
                 )
               })}
@@ -1162,7 +1210,7 @@ function UploadModal({ onClose, onUploaded }: { onClose: () => void; onUploaded:
             </label>
 
             {selectedFiles.length > 0 && (
-              <div className="mt-3 max-h-36 space-y-1.5 overflow-y-auto">
+              <div className="mt-3 max-h-48 space-y-1.5 overflow-y-auto pr-1">
                 {selectedFiles.map((f, i) => (
                   <div
                     key={`${f.name}-${i}`}

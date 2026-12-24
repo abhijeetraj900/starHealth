@@ -182,7 +182,11 @@ async def process_claim(claim_id: str) -> None:
         total_in = 0
         total_out = 0
         for idx, lp in enumerate(local_paths):
+            update_claim(claim_id, stage=f"extracting {idx + 1}/{len(local_paths)}: {lp.name}")
+            print(f"[pipeline] {claim_id} extracting {idx + 1}/{len(local_paths)}: {lp.name}", flush=True)
+            t_f = time.time()
             extracted = await extract_file_pages(claim_id, lp)
+            print(f"[pipeline] {claim_id} finished {lp.name} in {time.time() - t_f:.2f}s", flush=True)
             all_pages.extend(extracted)
             for ep in extracted:
                 total_in += ep.tokens_in
